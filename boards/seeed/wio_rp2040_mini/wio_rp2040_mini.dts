@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2021 Yonatan Schachter
+ * Copyright (c) 2023 Seeed Studio
  * Copyright (c) 2026 Saleemuddin Shaik
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -12,6 +14,9 @@
 #include <zephyr/dt-bindings/i2c/i2c.h>
 
 / {
+	model = "Seeed Studio Wio RP2040 Mini";
+	compatible = "seeed,wio-rp2040-mini";
+
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
@@ -84,7 +89,7 @@
 	clock-frequency = <I2C_BITRATE_FAST>;
 	pinctrl-0 = <&i2c1_default>;
 	pinctrl-names = "default";
-	status = "disabled";
+	status = "okay";
 };
 
 &spi0 {
