@@ -228,14 +228,17 @@ struct bt_le_ext_adv {
 
 	ATOMIC_DEFINE(flags, BT_ADV_NUM_FLAGS);
 
+	/** The options used to set the parameters for this advertising set
+	 * @ref bt_le_adv_param
+	 *
+	 * Before the work item, which is aligned to eight bytes, so that on
+	 * 32-bit targets neither of them is followed by padding.
+	 */
+	uint32_t options;
+
 #if defined(CONFIG_BT_LIM_ADV)
 	struct k_work_delayable	lim_adv_timeout_work;
 #endif /* CONFIG_BT_LIM_ADV */
-
-	/** The options used to set the parameters for this advertising set
-	 * @ref bt_le_adv_param
-	 */
-	uint32_t options;
 };
 
 enum {
@@ -387,6 +390,8 @@ enum bt_dev_cmd {
 	BT_DEV_CMD_WRITE_CONN_ACCEPT_TIMEOUT,
 	/* Set Controller To Host Flow Control */
 	BT_DEV_CMD_SET_CTL_TO_HOST_FLOW,
+	/* Read Encryption Key Size */
+	BT_DEV_CMD_READ_ENC_KEY_SIZE,
 	/* LE Set Host Channel Classification */
 	BT_DEV_CMD_LE_SET_HOST_CHAN_CLASSIF,
 	/* LE Rand */
@@ -397,6 +402,8 @@ enum bt_dev_cmd {
 	BT_DEV_CMD_LE_SET_PRIVACY_MODE,
 	/* LE Read Buffer Size [v2] */
 	BT_DEV_CMD_LE_READ_BUFFER_SIZE_V2,
+	/* Set Min Encryption Key Size */
+	BT_DEV_CMD_SET_MIN_ENCRYPTION_KEY_SIZE,
 	/* LE Read All Local Supported Features */
 	BT_DEV_CMD_LE_READ_ALL_LOCAL_SUPPORTED_FEATURES,
 	/* LE CS Read Local Supported Capabilities [v2] */
@@ -412,7 +419,10 @@ struct bt_dev {
 	bt_addr_le_t            id_addr[CONFIG_BT_ID_MAX];
 	uint8_t                    id_count;
 
+#if defined(CONFIG_BT_CENTRAL)
+	/* Parameters of the connection that is being created */
 	struct bt_conn_le_create_param create_param;
+#endif /* CONFIG_BT_CENTRAL */
 
 #if !defined(CONFIG_BT_EXT_ADV)
 #if defined(CONFIG_BT_BROADCASTER)
@@ -504,6 +514,11 @@ struct bt_dev {
 
 	/* The RPA timeout value. */
 	uint16_t rpa_timeout;
+
+	/* The RPA timeout rpa_update was last scheduled with. A changed
+	 * rpa_timeout only applies from the next scheduling on.
+	 */
+	uint16_t rpa_update_timeout;
 #endif
 
 	/* Local Name */
@@ -679,6 +694,7 @@ void bt_hci_read_remote_features_complete(struct net_buf *buf);
 void bt_hci_read_remote_ext_features_complete(struct net_buf *buf);
 void bt_hci_role_change(struct net_buf *buf);
 void bt_hci_conn_pkt_type_changed(struct net_buf *buf);
+void bt_hci_max_slots_change(struct net_buf *buf);
 #if defined(CONFIG_BT_POWER_MODE_CONTROL)
 void bt_hci_link_mode_change(struct net_buf *buf);
 #endif /* CONFIG_BT_POWER_MODE_CONTROL */

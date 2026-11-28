@@ -26,7 +26,7 @@ static enum SOCKET_SERVICE_THREAD_STATUS thread_status;
 #define SOCKET_SERVICE_CLOSE INT16_MIN
 
 static K_MUTEX_DEFINE(lock);
-static K_CONDVAR_DEFINE(wait_start);
+static K_CONDVAR_DEFINE(status_changed);
 
 STRUCT_SECTION_START_EXTERN(net_socket_service_desc);
 STRUCT_SECTION_END_EXTERN(net_socket_service_desc);
@@ -64,6 +64,28 @@ static void register_svc_close_events(const struct net_socket_service_desc *svc)
 	}
 }
 
+/* Must be called with the lock held. Waits for the service thread to start
+ * and checks that it is running and that svc is a registered service.
+ */
+static int validate_svc(const struct net_socket_service_desc *svc)
+{
+	while (thread_status == SOCKET_SERVICE_THREAD_UNINITIALIZED) {
+		(void)k_condvar_wait(&status_changed, &lock, K_FOREVER);
+	}
+
+	if (thread_status != SOCKET_SERVICE_THREAD_RUNNING) {
+		NET_ERR("Socket service thread not running, service %p request fails.", svc);
+		return -EIO;
+	}
+
+	if (STRUCT_SECTION_START(net_socket_service_desc) > svc ||
+	    STRUCT_SECTION_END(net_socket_service_desc) <= svc) {
+		return -ENOENT;
+	}
+
+	return 0;
+}
+
 int z_impl_net_socket_service_register(const struct net_socket_service_desc *svc,
 				       struct zsock_pollfd *fds, int len,
 				       void *user_data)
@@ -72,16 +94,8 @@ int z_impl_net_socket_service_register(const struct net_socket_service_desc *svc
 
 	k_mutex_lock(&lock, K_FOREVER);
 
-	if (thread_status == SOCKET_SERVICE_THREAD_UNINITIALIZED) {
-		(void)k_condvar_wait(&wait_start, &lock, K_FOREVER);
-	} else if (thread_status != SOCKET_SERVICE_THREAD_RUNNING) {
-		NET_ERR("Socket service thread not running, service %p register fails.", svc);
-		ret = -EIO;
-		goto out;
-	}
-
-	if (STRUCT_SECTION_START(net_socket_service_desc) > svc ||
-	    STRUCT_SECTION_END(net_socket_service_desc) <= svc) {
+	ret = validate_svc(svc);
+	if (ret < 0) {
 		goto out;
 	}
 
@@ -104,6 +118,106 @@ int z_impl_net_socket_service_register(const struct net_socket_service_desc *svc
 			svc->pev[i].event = fds[i];
 			svc->pev[i].user_data = user_data;
 		}
+	}
+
+	atomic_inc(&svc_generation);
+
+	/* Tell the thread to re-read the variables */
+	zvfs_eventfd_write(svc_ctx.events[0].fd, 1);
+	ret = 0;
+
+out:
+	k_mutex_unlock(&lock);
+
+	return ret;
+}
+
+int z_impl_net_socket_service_register_single_fd(const struct net_socket_service_desc *svc,
+						 struct zsock_pollfd *pfd, void *user_data)
+{
+	int i, ret = -ENOENT;
+
+	k_mutex_lock(&lock, K_FOREVER);
+
+	ret = validate_svc(svc);
+	if (ret < 0) {
+		goto out;
+	}
+
+	if ((pfd == NULL) || (pfd->fd < 0)) {
+		NET_DBG("Invalid file descriptor");
+		ret = -EINVAL;
+		goto out;
+	}
+
+	for (i = 0; i < svc->pev_len; i++) {
+		if (svc->pev[i].event.fd == pfd->fd) {
+			NET_DBG("File descriptor %d already registered with service %p", pfd->fd,
+				svc);
+			ret = -EEXIST;
+			goto out;
+		}
+	}
+
+	for (i = 0; i < svc->pev_len; i++) {
+		if (svc->pev[i].event.fd == -1) {
+			svc->pev[i].event = *pfd;
+			svc->pev[i].user_data = user_data;
+			break;
+		}
+	}
+	if (i == svc->pev_len) {
+		NET_DBG("Too many file descriptors, max is %d for service %p", svc->pev_len, svc);
+		ret = -ENOMEM;
+		goto out;
+	}
+
+	atomic_inc(&svc_generation);
+
+	/* Tell the thread to re-read the variables */
+	zvfs_eventfd_write(svc_ctx.events[0].fd, 1);
+	ret = 0;
+
+out:
+	k_mutex_unlock(&lock);
+
+	return ret;
+}
+
+int z_impl_net_socket_service_unregister_single_fd(const struct net_socket_service_desc *svc,
+						   int fd)
+{
+	int i, ret = -ENOENT;
+
+	k_mutex_lock(&lock, K_FOREVER);
+
+	ret = validate_svc(svc);
+	if (ret < 0) {
+		goto out;
+	}
+
+	if (fd < 0) {
+		NET_DBG("Invalid file descriptor");
+		ret = -EINVAL;
+		goto out;
+	}
+
+	/* Free the slot holding fd. A slot waiting for the service thread to
+	 * close its socket is left alone so that the close is not cancelled.
+	 */
+	for (i = 0; i < svc->pev_len; i++) {
+		if ((svc->pev[i].event.fd == fd) &&
+		    (svc->pev[i].event.events != SOCKET_SERVICE_CLOSE)) {
+			svc->pev[i].event.fd = -1;
+			svc->pev[i].event.events = 0;
+			svc->pev[i].user_data = NULL;
+			break;
+		}
+	}
+	if (i == svc->pev_len) {
+		NET_DBG("File descriptor %d not found in service %p", fd, svc);
+		ret = -ENOENT;
+		goto out;
 	}
 
 	atomic_inc(&svc_generation);
@@ -194,6 +308,17 @@ static int trigger_work(struct zsock_pollfd *pev)
 	return call_work(pev, event);
 }
 
+/* The lock keeps a thread that has checked the status, but does not wait for
+ * the start yet, from missing the wake-up.
+ */
+static void set_thread_status(enum SOCKET_SERVICE_THREAD_STATUS status)
+{
+	k_mutex_lock(&lock, K_FOREVER);
+	thread_status = status;
+	k_condvar_broadcast(&status_changed);
+	k_mutex_unlock(&lock);
+}
+
 static void socket_service_thread(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -238,14 +363,14 @@ static void socket_service_thread(void *p1, void *p2, void *p3)
 	if (fd < 0) {
 		fd = -errno;
 		NET_ERR("zvfs_eventfd failed (%d)", fd);
-		goto out;
+		goto fail;
 	}
-
-	thread_status = SOCKET_SERVICE_THREAD_RUNNING;
-	k_condvar_broadcast(&wait_start);
 
 	svc_ctx.events[0].fd = fd;
 	svc_ctx.events[0].events = ZSOCK_POLLIN;
+
+	/* A registrant writes to the eventfd once it sees the thread running. */
+	set_thread_status(SOCKET_SERVICE_THREAD_RUNNING);
 
 restart:
 	i = 1;
@@ -321,13 +446,12 @@ restart:
 
 out:
 	NET_DBG("Socket service thread stopped");
-	thread_status = SOCKET_SERVICE_THREAD_STOPPED;
+	set_thread_status(SOCKET_SERVICE_THREAD_STOPPED);
 
 	return;
 
 fail:
-	thread_status = SOCKET_SERVICE_THREAD_FAILED;
-	k_condvar_broadcast(&wait_start);
+	set_thread_status(SOCKET_SERVICE_THREAD_FAILED);
 }
 
 static int init_socket_service(void)
@@ -335,12 +459,12 @@ static int init_socket_service(void)
 	k_tid_t ssm;
 	static struct k_thread service_thread;
 
-	static K_THREAD_STACK_DEFINE(service_thread_stack,
+	static K_KERNEL_STACK_DEFINE(service_thread_stack,
 				     CONFIG_NET_SOCKETS_SERVICE_STACK_SIZE);
 
 	ssm = k_thread_create(&service_thread,
 			      service_thread_stack,
-			      K_THREAD_STACK_SIZEOF(service_thread_stack),
+			      K_KERNEL_STACK_SIZEOF(service_thread_stack),
 			      (k_thread_entry_t)socket_service_thread, NULL, NULL, NULL,
 			      CLAMP(CONFIG_NET_SOCKETS_SERVICE_THREAD_PRIO,
 				    K_HIGHEST_APPLICATION_THREAD_PRIO,

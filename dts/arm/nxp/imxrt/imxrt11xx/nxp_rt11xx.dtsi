@@ -1367,6 +1367,23 @@
 			#pll-clock-cells = <3>;
 		};
 
+		snvs: snvs@40c90000 {
+			compatible = "nxp,imx-snvs";
+			reg = <0x40c90000 0x4000>;
+
+			snvs_rtc: rtc {
+				compatible = "nxp,imx-snvs-rtc";
+				interrupts = <66 0>;
+				status = "disabled";
+
+				counter_rtc: counter_rtc {
+					compatible = "zephyr,rtc-counter";
+					alarms-count = <2>;
+					status = "disabled";
+				};
+			};
+		};
+
 		gpio13: gpio@40ca0000 {
 			compatible = "nxp,imx-gpio";
 			reg = <0x40ca0000 0x4000>;
@@ -1441,6 +1458,14 @@
 				clock-mux = <IMXRT11XX_ENET_TIMER_SRC_SYS_PLL1_DIV2>;
 				clock-div = <5>;
 			};
+		};
+
+		sema4: hwspinlock@40cc8000 {
+			compatible = "nxp,sema42";
+			reg = <0x40cc8000 0x1000>;
+			#hwlock-cells = <1>;
+			num-locks = <16>;
+			status = "disabled";
 		};
 
 		/*

@@ -3289,12 +3289,13 @@ void net_if_call_link_cb(struct net_if *iface, struct net_linkaddr *lladdr,
 #define NET_IF_CHECKSUM_NONE_BIT			0
 #define NET_IF_CHECKSUM_IPV4_HEADER_BIT			BIT(0)
 #define NET_IF_CHECKSUM_IPV4_ICMP_BIT			BIT(1)
+#define NET_IF_CHECKSUM_IPV4_TCP_BIT			BIT(2)
+#define NET_IF_CHECKSUM_IPV4_UDP_BIT			BIT(3)
 /* Space for future protocols and restrictions for IPV4 */
-#define NET_IF_CHECKSUM_IPV6_HEADER_BIT			BIT(10)
 #define NET_IF_CHECKSUM_IPV6_ICMP_BIT			BIT(11)
+#define NET_IF_CHECKSUM_IPV6_TCP_BIT			BIT(12)
+#define NET_IF_CHECKSUM_IPV6_UDP_BIT			BIT(13)
 /* Space for future protocols and restrictions for IPV6 */
-#define NET_IF_CHECKSUM_TCP_BIT				BIT(21)
-#define NET_IF_CHECKSUM_UDP_BIT				BIT(22)
 
 /** @endcond */
 
@@ -3305,21 +3306,17 @@ enum net_if_checksum_type {
 	/** Interface supports IP version 4 header checksum calculation */
 	NET_IF_CHECKSUM_IPV4_HEADER = NET_IF_CHECKSUM_IPV4_HEADER_BIT,
 	/** Interface supports checksum calculation for TCP payload in IPv4 */
-	NET_IF_CHECKSUM_IPV4_TCP    = NET_IF_CHECKSUM_IPV4_HEADER_BIT |
-				      NET_IF_CHECKSUM_TCP_BIT,
+	NET_IF_CHECKSUM_IPV4_TCP    = NET_IF_CHECKSUM_IPV4_TCP_BIT,
 	/** Interface supports checksum calculation for UDP payload in IPv4 */
-	NET_IF_CHECKSUM_IPV4_UDP    = NET_IF_CHECKSUM_IPV4_HEADER_BIT |
-				      NET_IF_CHECKSUM_UDP_BIT,
+	NET_IF_CHECKSUM_IPV4_UDP    = NET_IF_CHECKSUM_IPV4_UDP_BIT,
 	/** Interface supports checksum calculation for ICMP4 payload in IPv4 */
 	NET_IF_CHECKSUM_IPV4_ICMP   = NET_IF_CHECKSUM_IPV4_ICMP_BIT,
-	/** Interface supports IP version 6 header checksum calculation */
-	NET_IF_CHECKSUM_IPV6_HEADER = NET_IF_CHECKSUM_IPV6_HEADER_BIT,
+	/** @deprecated IPv6 has no header checksum. No interface advertises this. */
+	NET_IF_CHECKSUM_IPV6_HEADER __deprecated = BIT(10),
 	/** Interface supports checksum calculation for TCP payload in IPv6 */
-	NET_IF_CHECKSUM_IPV6_TCP    = NET_IF_CHECKSUM_IPV6_HEADER_BIT |
-				      NET_IF_CHECKSUM_TCP_BIT,
+	NET_IF_CHECKSUM_IPV6_TCP    = NET_IF_CHECKSUM_IPV6_TCP_BIT,
 	/** Interface supports checksum calculation for UDP payload in IPv6 */
-	NET_IF_CHECKSUM_IPV6_UDP    = NET_IF_CHECKSUM_IPV6_HEADER_BIT |
-				      NET_IF_CHECKSUM_UDP_BIT,
+	NET_IF_CHECKSUM_IPV6_UDP    = NET_IF_CHECKSUM_IPV6_UDP_BIT,
 	/** Interface supports checksum calculation for ICMP6 payload in IPv6 */
 	NET_IF_CHECKSUM_IPV6_ICMP   = NET_IF_CHECKSUM_IPV6_ICMP_BIT
 };
@@ -3805,12 +3802,12 @@ __subsystem struct net_if_driver_api {
 #define NET_IF_DHCPV4_INIT						\
 	IF_ENABLED(UTIL_AND(IS_ENABLED(CONFIG_NET_DHCPV4),		\
 			    IS_ENABLED(CONFIG_NET_NATIVE_IPV4)),	\
-		   (.dhcpv4.state = NET_DHCPV4_DISABLED,))
+		   (.dhcpv4 = { .state = NET_DHCPV4_DISABLED },))
 
 #define NET_IF_DHCPV6_INIT						\
 	IF_ENABLED(UTIL_AND(IS_ENABLED(CONFIG_NET_DHCPV6),		\
 			    IS_ENABLED(CONFIG_NET_NATIVE_IPV6)),	\
-		   (.dhcpv6.state = NET_DHCPV6_DISABLED,))
+		   (.dhcpv6 = { .state = NET_DHCPV6_DISABLED },))
 
 #define NET_IF_CONFIG_INIT				\
 	.config = {					\
@@ -3843,8 +3840,8 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
 		.dev = &(DEVICE_NAME_GET(dev_id)),			\
 		.l2 = &(NET_L2_GET_NAME(_l2)),				\
 		.l2_data = &(NET_L2_GET_DATA(dev_id, sfx)),		\
-		.mtu = _mtu,						\
 		.flags = {BIT(NET_IF_LOWER_UP)},			\
+		.mtu = _mtu,						\
 	};								\
 	static STRUCT_SECTION_ITERABLE(net_if,				\
 				NET_IF_GET_NAME(dev_id, sfx)) = {	\
@@ -3864,9 +3861,9 @@ extern int net_stats_prometheus_scrape(struct prometheus_collector *collector,
 	static STRUCT_SECTION_ITERABLE(net_if_dev,			\
 				NET_IF_DEV_GET_NAME(dev_id, sfx)) = {	\
 		.dev = &(DEVICE_NAME_GET(dev_id)),			\
-		.mtu = _mtu,						\
 		.l2 = &(NET_L2_GET_NAME(OFFLOADED_NETDEV)),		\
 		.flags = {BIT(NET_IF_LOWER_UP)},			\
+		.mtu = _mtu,						\
 	};								\
 	static STRUCT_SECTION_ITERABLE(net_if,				\
 				NET_IF_GET_NAME(dev_id, sfx)) = {	\

@@ -11,6 +11,7 @@
 #include <zephyr/devicetree.h>
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/drivers/gpio.h>
+#include <zephyr/irq_offload.h>
 
 #if defined(CONFIG_TEST_FORCE_STORAGE_PARTITION)
 #define TEST_AREA	storage_partition
@@ -116,9 +117,11 @@ static void flash_driver_before(void *arg)
 	zassert_equal(rc, 0, "Cannot read flash");
 
 	/* Fill test buffer with random data */
+	const uint8_t dev_erase_value = flash_get_parameters(flash_dev)->erase_value;
+
 	for (int i = 0, val = 0; i < EXPECTED_SIZE; i++, val++) {
-		/* Skip erase value */
-		if (val == erase_value) {
+		/* Skip both the placeholder and the device erase value */
+		while (((uint8_t)val == erase_value) || ((uint8_t)val == dev_erase_value)) {
 			val++;
 		}
 		expected[i] = val;
@@ -322,24 +325,52 @@ ZTEST(flash_driver, test_flash_erase)
 		(page_info.size * ((EXPECTED_SIZE + page_info.size - 1) / page_info.size)));
 	zassert_equal(rc, 0, "Flash memory not properly erased");
 
-	/* Confirm erase operation */
-	rc = flash_read(flash_dev, page_info.start_offset, read_buf, EXPECTED_SIZE);
-	zassert_equal(rc, 0, "Cannot read flash");
+	if (flash_params_erase_value_readable(fparams)) {
+		/* Confirm erase operation */
+		rc = flash_read(flash_dev, page_info.start_offset, read_buf, EXPECTED_SIZE);
+		zassert_equal(rc, 0, "Cannot read flash");
 
-	comparison_result = true;
-	for (int i = 0; i < EXPECTED_SIZE; i++) {
-		if (read_buf[i] != erase_value) {
-			comparison_result = false;
-			TC_PRINT("i=%d:\tread_buf[i]=%d\texpected=%d\n", i, read_buf[i],
-				 erase_value);
+		comparison_result = true;
+		for (int i = 0; i < EXPECTED_SIZE; i++) {
+			if (read_buf[i] != erase_value) {
+				comparison_result = false;
+				TC_PRINT("i=%d:\tread_buf[i]=%d\texpected=%d\n", i, read_buf[i],
+					 erase_value);
+			}
 		}
+		zassert_true(comparison_result, "Erase operation failed");
 	}
-	zassert_true(comparison_result, "Write operation failed");
+
 	/* Cross check - confirm that expected data
 	 * doesn't contain erase_value
 	 */
 	zassert_not_equal(expected[0], erase_value, "These values shall be different");
 }
+
+#ifdef CONFIG_TEST_FLASH_WRITE_FROM_ISR
+static int isr_write_rc;
+
+static void write_from_isr(const void *arg)
+{
+	ARG_UNUSED(arg);
+
+	isr_write_rc = flash_write(flash_dev, page_info.start_offset, expected, EXPECTED_SIZE);
+}
+
+ZTEST(flash_driver, test_flash_write_from_isr)
+{
+	uint8_t read_buf[EXPECTED_SIZE];
+	int rc;
+
+	isr_write_rc = -EINVAL;
+	irq_offload(write_from_isr, NULL);
+	zassert_ok(isr_write_rc, "Cannot write to flash from ISR context");
+
+	rc = flash_read(flash_dev, page_info.start_offset, read_buf, EXPECTED_SIZE);
+	zassert_ok(rc, "Cannot read flash");
+	zassert_mem_equal(read_buf, expected, EXPECTED_SIZE, "Data written from ISR differs");
+}
+#endif /* CONFIG_TEST_FLASH_WRITE_FROM_ISR */
 
 ZTEST(flash_driver, test_flash_write_read_over_the_packet_limit)
 {

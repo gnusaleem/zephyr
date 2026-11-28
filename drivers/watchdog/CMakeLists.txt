@@ -3,7 +3,6 @@
 zephyr_syscall_header(${ZEPHYR_BASE}/include/zephyr/drivers/watchdog.h)
 
 zephyr_library()
-zephyr_library_property(ALLOW_EMPTY TRUE)
 
 # zephyr-keep-sorted-start
 zephyr_library_include_directories_ifdef(CONFIG_WDT_NPM10XX ${ZEPHYR_BASE}/drivers/mfd)
@@ -74,6 +73,7 @@ zephyr_library_sources_ifdef(CONFIG_WDT_SMARTBOND wdt_smartbond.c)
 zephyr_library_sources_ifdef(CONFIG_WDT_TCO wdt_tco.c)
 zephyr_library_sources_ifdef(CONFIG_WDT_TI_RTI wdt_ti_rti.c)
 zephyr_library_sources_ifdef(CONFIG_WDT_TI_TPS382X wdt_ti_tps382x.c)
+zephyr_library_sources_ifdef(CONFIG_WDT_TLE927X wdt_tle927x.c)
 zephyr_library_sources_ifdef(CONFIG_WDT_XEC wdt_mchp_xec.c)
 zephyr_library_sources_ifdef(CONFIG_WDT_XEN wdt_xen.c)
 zephyr_library_sources_ifdef(CONFIG_WDT_XILINX_AXI wdt_xilinx_axi.c)

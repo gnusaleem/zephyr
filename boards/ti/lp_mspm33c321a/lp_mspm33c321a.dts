@@ -12,6 +12,11 @@
 	compatible = "ti,lp-mspm33c321a";
 	model = "TI LP_MSPM33C321A/MSPM33C321A";
 
+	aliases {
+		watchdog0 = &wdt0;
+		rtc = &rtc;
+	};
+
 	chosen {
 		zephyr,sram = &sram0;
 		zephyr,flash = &flash0;
@@ -56,5 +61,19 @@
 };
 
 &crc {
+	status = "okay";
+};
+
+&vref0 {
+	pinctrl-0 = <&analog_pa23>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&wdt0 {
+	status = "okay";
+};
+
+&rtc {
 	status = "okay";
 };

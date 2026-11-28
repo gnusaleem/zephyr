@@ -508,16 +508,18 @@ enum ethernet_checksum_support {
 	ETHERNET_CHECKSUM_SUPPORT_NONE			= NET_IF_CHECKSUM_NONE_BIT,
 	/** Device supports checksum offloading for the IPv4 header */
 	ETHERNET_CHECKSUM_SUPPORT_IPV4_HEADER		= NET_IF_CHECKSUM_IPV4_HEADER_BIT,
-	/** Device supports checksum offloading for ICMPv4 payload (implies IPv4 header) */
+	/** Device supports checksum offloading for ICMPv4 payload */
 	ETHERNET_CHECKSUM_SUPPORT_IPV4_ICMP		= NET_IF_CHECKSUM_IPV4_ICMP_BIT,
-	/** Device supports checksum offloading for the IPv6 header */
-	ETHERNET_CHECKSUM_SUPPORT_IPV6_HEADER		= NET_IF_CHECKSUM_IPV6_HEADER_BIT,
-	/** Device supports checksum offloading for ICMPv6 payload (implies IPv6 header) */
+	/** Device supports checksum offloading for TCP payload in IPv4 */
+	ETHERNET_CHECKSUM_SUPPORT_IPV4_TCP		= NET_IF_CHECKSUM_IPV4_TCP_BIT,
+	/** Device supports checksum offloading for UDP payload in IPv4 */
+	ETHERNET_CHECKSUM_SUPPORT_IPV4_UDP		= NET_IF_CHECKSUM_IPV4_UDP_BIT,
+	/** Device supports checksum offloading for ICMPv6 payload */
 	ETHERNET_CHECKSUM_SUPPORT_IPV6_ICMP		= NET_IF_CHECKSUM_IPV6_ICMP_BIT,
-	/** Device supports TCP checksum offloading for all supported IP protocols */
-	ETHERNET_CHECKSUM_SUPPORT_TCP			= NET_IF_CHECKSUM_TCP_BIT,
-	/** Device supports UDP checksum offloading for all supported IP protocols */
-	ETHERNET_CHECKSUM_SUPPORT_UDP			= NET_IF_CHECKSUM_UDP_BIT,
+	/** Device supports checksum offloading for TCP payload in IPv6 */
+	ETHERNET_CHECKSUM_SUPPORT_IPV6_TCP		= NET_IF_CHECKSUM_IPV6_TCP_BIT,
+	/** Device supports checksum offloading for UDP payload in IPv6 */
+	ETHERNET_CHECKSUM_SUPPORT_IPV6_UDP		= NET_IF_CHECKSUM_IPV6_UDP_BIT,
 };
 
 /**
@@ -1158,9 +1160,9 @@ int net_eth_get_hw_config(struct net_if *iface, enum ethernet_config_type type,
  * @brief Add VLAN tag to the interface.
  *
  * @param iface Interface to use.
- * @param tag VLAN tag to add
+ * @param tag VLAN tag to add, from 1 to 4094
  *
- * @return 0 if ok, <0 if error
+ * @return 0 if ok, -EBADF if the tag is out of range, <0 if other error
  */
 #if defined(CONFIG_NET_VLAN) && NET_VLAN_MAX_COUNT > 0
 int net_eth_vlan_enable(struct net_if *iface, uint16_t tag);

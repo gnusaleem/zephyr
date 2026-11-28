@@ -25,9 +25,9 @@
 #include "pdu.h"
 
 #include "lll.h"
-#include "lll/lll_adv_types.h"
+#include "lll_adv_types.h"
 #include "lll_adv.h"
-#include "lll/lll_adv_pdu.h"
+#include "lll_adv_pdu.h"
 #include "lll_scan.h"
 #include "lll/lll_df_types.h"
 #include "lll_conn.h"
@@ -987,6 +987,39 @@ bool ull_filter_lll_rl_addr_resolve(uint8_t id_addr_type,
 
 	if (id_addr_type != 0U) {
 		return bt_addr_matches_irk((const bt_addr_t *)id_addr, rl[rl_idx].local_irk);
+	}
+
+	return false;
+}
+
+bool ull_filter_lll_local_irk_resolve(uint8_t addr_type, const uint8_t *addr)
+{
+	/* Unable to resolve if AR is disabled or the address is no RPA */
+	if ((rl_enable == 0U) || (addr_type == 0U) || ((addr[5] & 0xc0) != 0x40)) {
+		return false;
+	}
+
+	for (uint8_t i = 0U; i < ARRAY_SIZE(rl); i++) {
+		bool tried = false;
+
+		if ((rl[i].taken == 0U) || (rl[i].lirk == 0U)) {
+			continue;
+		}
+
+		/* The entries of a local identity share its IRK, which is tried
+		 * once
+		 */
+		for (uint8_t j = 0U; j < i; j++) {
+			if ((rl[j].taken != 0U) && (rl[j].lirk != 0U) &&
+			    (memcmp(rl[j].local_irk, rl[i].local_irk, IRK_SIZE) == 0)) {
+				tried = true;
+				break;
+			}
+		}
+
+		if (!tried && bt_addr_matches_irk((const bt_addr_t *)addr, rl[i].local_irk)) {
+			return true;
+		}
 	}
 
 	return false;
